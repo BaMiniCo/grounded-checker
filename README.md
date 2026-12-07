@@ -1,5 +1,7 @@
 # Grounded Checker
 
+Requires Python 3.8 or newer.
+
 A small, deterministic checker that reports whether each claim in an AI answer is supported by a reference document.
 
 ## Run it
@@ -30,6 +32,8 @@ The examples use an invented returns policy and cover supported, unsupported, mi
 ## Known limitations
 
 This is a lexical baseline, not a natural-language inference system. It can miss paraphrases such as “money back” versus “refund,” and it can produce false positives when the same words have a different relationship. For example, “Unused items can be returned within 30 days for free” may be scored as supported because the invented phrase is diluted by the matching words. It also produces a known false contradiction for “Customers cannot return used items” against a policy allowing only unused items. Claim splitting handles common short sentences but is not a full grammar parser. It also does not flag every required fact omitted from an answer.
+
+More importantly, written numbers such as “within fourteen days” are not parsed, so they can create a dangerous false support against “30 days.” Other known false contradictions are “a 30-day window” because the hyphen form is not parsed as a unit, “15 dollars” versus “$15” because currency words and symbols are not unified, and “5 days” versus “5 business days” because an intervening word hides the unit. With more time, I would add a small word-to-number map and extend the number-unit parser to handle these forms.
 
 An empty answer intentionally returns an empty `verdicts` list because there are no claims to evaluate.
 
