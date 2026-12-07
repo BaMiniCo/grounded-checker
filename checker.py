@@ -26,6 +26,25 @@ POLARITY_GROUPS = (
     {"included", "excluded"},
 )
 
+UNIT_NORMALIZATION = {
+    "days": "day",
+    "hours": "hour",
+    "weeks": "week",
+    "months": "month",
+    "years": "year",
+    "dollars": "dollar",
+    "euros": "euro",
+    "pounds": "pound",
+}
+
+CURRENCY_PATTERN = re.compile(r"(?P<symbol>[$€£])\s*(?P<number>\d+(?:\.\d+)?)")
+NUMBER_UNIT_PATTERN = re.compile(
+    r"(?<![A-Za-z$€£])(?P<number>\d+(?:\.\d+)?)(?:\s*"
+    r"(?P<unit>%|days?|hours?|weeks?|months?|years?|dollars?|euros?|pounds?))?"
+    r"(?![A-Za-z])",
+    re.IGNORECASE,
+)
+
 
 @dataclass
 class Verdict:
@@ -72,13 +91,25 @@ def reference_sentences(reference: str) -> list[str]:
     return [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", reference) if s.strip()]
 
 
-def fact_tokens(text: str) -> set[str]:
-    """Return the numbers in a claim or evidence sentence.
+def fact_tokens(text: str) -> set[tuple[str, str]]:
+    """Return normalized (number, unit) pairs from a claim or evidence sentence.
 
     A claim may be less specific than its evidence, so the relevant rule is
-    ``claim_numbers <= evidence_numbers`` rather than equality.
+    ``claim_pairs <= evidence_pairs`` rather than equality. Singular and plural
+    units are treated as the same unit.
     """
-    return set(re.findall(r"(?<![A-Za-z])\d+(?:\.\d+)?%?", text.lower()))
+    pairs: set[tuple[str, str]] = set()
+    currency_spans: list[tuple[int, int]] = []
+    for match in CURRENCY_PATTERN.finditer(text):
+        pairs.add((match.group("number"), match.group("symbol")))
+        currency_spans.append(match.span())
+
+    for match in NUMBER_UNIT_PATTERN.finditer(text):
+        if any(start <= match.start() < end for start, end in currency_spans):
+            continue
+        unit = (match.group("unit") or "").lower()
+        pairs.add((match.group("number"), UNIT_NORMALIZATION.get(unit, unit)))
+    return pairs
 
 
 def negation_present(text: str) -> bool:
@@ -95,18 +126,6 @@ def polarity_mismatch(claim: str, evidence: str) -> bool:
         bool(claim_words & group) and bool(evidence_words & group)
         and (claim_words & group) != (evidence_words & group)
         for group in POLARITY_GROUPS
-    )
-
-
-def compatible_negation(claim: str, evidence: str) -> bool:
-    """Recognize the common policy form "cannot return used" == "return unused"."""
-    claim_words = set(re.findall(r"[a-z]+", claim.lower()))
-    evidence_words = set(re.findall(r"[a-z]+", evidence.lower()))
-    return (
-        negation_present(claim)
-        and not negation_present(evidence)
-        and "used" in claim_words
-        and "unused" in evidence_words
     )
 
 
@@ -143,17 +162,12 @@ def check_claim(claim: str, sentences: list[str]) -> Verdict:
             claim, "contradicted", round(score, 3), evidence,
             "A number in the claim is absent from the evidence.",
         )
-    if compatible_negation(claim, evidence):
-        return Verdict(
-            claim, "supported", round(score, 3), evidence,
-            "The negated claim is compatible with the evidence's unused-item rule.",
-        )
-    if negation_present(claim) != negation_present(evidence) and not compatible_negation(claim, evidence):
+    if negation_present(claim) != negation_present(evidence):
         return Verdict(
             claim, "contradicted", round(score, 3), evidence,
             "The claim and evidence differ in negation.",
         )
-    if polarity_mismatch(claim, evidence) and not compatible_negation(claim, evidence):
+    if polarity_mismatch(claim, evidence):
         return Verdict(
             claim, "contradicted", round(score, 3), evidence,
             "The claim and evidence use opposing policy terms.",

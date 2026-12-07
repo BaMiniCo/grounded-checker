@@ -18,10 +18,10 @@ The CLI prints JSON. Each verdict includes the original claim, a verdict, a lexi
 - `supported`: at least 75% of the claim's normalized content words occur in the best evidence sentence.
 - `partial`: 40–74% overlap.
 - `unsupported`: less than 40% overlap or no comparable content words.
-- `contradicted`: when the score is at least 40%, the evidence is missing a number in the claim, has a conflicting negation, or uses an opposing policy term such as `free` versus `paid`.
+- `contradicted`: when the score is at least 40%, the evidence is missing a `(number, unit)` pair in the claim, has a conflicting negation, or uses an opposing policy term such as `free` versus `paid`.
 - Contradiction checks are deliberately skipped below the partial threshold, because weakly related evidence is not reliable enough to contradict a claim.
 
-Text is lowercased, common stopwords are removed, and a deliberately light suffix normalization is applied. The thresholds are named constants in `checker.py` so they are easy to inspect and change.
+Text is lowercased, common stopwords are removed, and a deliberately light suffix normalization is applied. Number-unit pairs normalize singular and plural units, so `30 day` and `30 days` match. The thresholds are named constants in `checker.py` so they are easy to inspect and change.
 
 ## Examples
 
@@ -29,7 +29,7 @@ The examples use an invented returns policy and cover supported, unsupported, mi
 
 ## Known limitations
 
-This is a lexical baseline, not a natural-language inference system. It can miss paraphrases such as “money back” versus “refund,” and it can produce false positives when the same words have a different relationship. For example, “Unused items can be returned within 30 days for free” may be scored as supported because the invented phrase is diluted by the matching words. Claim splitting handles common short sentences but is not a full grammar parser. It also does not flag every required fact omitted from an answer. The `cannot return used items` versus `may return unused items` case uses a narrow compatibility rule; more complex negation still needs a real entailment model.
+This is a lexical baseline, not a natural-language inference system. It can miss paraphrases such as “money back” versus “refund,” and it can produce false positives when the same words have a different relationship. For example, “Unused items can be returned within 30 days for free” may be scored as supported because the invented phrase is diluted by the matching words. It also produces a known false contradiction for “Customers cannot return used items” against a policy allowing only unused items. Claim splitting handles common short sentences but is not a full grammar parser. It also does not flag every required fact omitted from an answer.
 
 An empty answer intentionally returns an empty `verdicts` list because there are no claims to evaluate.
 

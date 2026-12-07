@@ -28,9 +28,19 @@ class CheckerTests(unittest.TestCase):
         result = check(REFERENCE, "Orders ship within 2 days.")
         self.assertEqual(result[0]["verdict"], "unsupported")
 
-    def test_negated_used_items_agrees_with_unused_policy(self):
+    def test_negated_used_items_is_a_known_false_contradiction(self):
         result = check(REFERENCE, "Customers cannot return used items.")
-        self.assertEqual(result[0]["verdict"], "supported")
+        self.assertEqual(result[0]["verdict"], "contradicted")
+
+    def test_number_and_unit_pairs(self):
+        for answer, expected in (
+            ("Customers may return unused items within 30 days.", "supported"),
+            ("Customers may return unused items within 30 day.", "supported"),
+            ("Customers may return unused items within 30 hours.", "contradicted"),
+            ("Customers may return unused items within 30 weeks.", "contradicted"),
+        ):
+            with self.subTest(answer=answer):
+                self.assertEqual(check(REFERENCE, answer)[0]["verdict"], expected)
 
     def test_numeric_mismatch_is_contradicted(self):
         result = check(REFERENCE, "Customers may return unused items within 14 days of delivery.")
