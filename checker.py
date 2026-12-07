@@ -16,7 +16,7 @@ PARTIAL_THRESHOLD = 0.40
 STOPWORDS = {
     "a", "an", "and", "are", "as", "at", "be", "by", "can", "for",
     "from", "has", "have", "in", "is", "it", "of", "on", "or", "that",
-    "the", "their", "this", "to", "was", "we", "were", "with", "you",
+    "the", "their", "this", "to", "was", "we", "were", "with", "within", "you",
 }
 
 POLARITY_GROUPS = (
@@ -73,12 +73,12 @@ def reference_sentences(reference: str) -> list[str]:
 
 
 def fact_tokens(text: str) -> set[str]:
-    """Return exact-risk tokens whose mismatch should override word overlap."""
-    return set(re.findall(
-        r"\b(?:\d+(?:\.\d+)?%?|\$\d+(?:\.\d+)?|€\d+(?:\.\d+)?|£\d+(?:\.\d+)?|"
-        r"\d+\s+(?:day|days|hour|hours|week|weeks|month|months|year|years))\b",
-        text.lower(),
-    ))
+    """Return the numbers in a claim or evidence sentence.
+
+    A claim may be less specific than its evidence, so the relevant rule is
+    ``claim_numbers <= evidence_numbers`` rather than equality.
+    """
+    return set(re.findall(r"(?<![A-Za-z])\d+(?:\.\d+)?%?", text.lower()))
 
 
 def negation_present(text: str) -> bool:
@@ -98,6 +98,18 @@ def polarity_mismatch(claim: str, evidence: str) -> bool:
     )
 
 
+def compatible_negation(claim: str, evidence: str) -> bool:
+    """Recognize the common policy form "cannot return used" == "return unused"."""
+    claim_words = set(re.findall(r"[a-z]+", claim.lower()))
+    evidence_words = set(re.findall(r"[a-z]+", evidence.lower()))
+    return (
+        negation_present(claim)
+        and not negation_present(evidence)
+        and "used" in claim_words
+        and "unused" in evidence_words
+    )
+
+
 def best_evidence(claim: str, sentences: list[str]) -> tuple[str | None, float]:
     claim_words = content_words(claim)
     if not claim_words:
@@ -114,21 +126,34 @@ def best_evidence(claim: str, sentences: list[str]) -> tuple[str | None, float]:
 def check_claim(claim: str, sentences: list[str]) -> Verdict:
     evidence, score = best_evidence(claim, sentences)
     if evidence is None:
-        return Verdict(claim, "unsupported", 0.0, None, "No comparable content words found.")
+        return Verdict(claim, "unsupported", 0.0, None, "No reference sentence shares any content words.")
+
+    if score < PARTIAL_THRESHOLD:
+        reason = (
+            "No reference sentence shares any content words."
+            if score == 0
+            else "The best evidence is below the partial-support threshold."
+        )
+        return Verdict(claim, "unsupported", round(score, 3), evidence, reason)
 
     claim_facts = fact_tokens(claim)
     evidence_facts = fact_tokens(evidence)
-    if claim_facts != evidence_facts:
+    if not claim_facts <= evidence_facts:
         return Verdict(
             claim, "contradicted", round(score, 3), evidence,
-            "Numbers, amounts, durations, or percentages do not match the evidence.",
+            "A number in the claim is absent from the evidence.",
         )
-    if negation_present(claim) != negation_present(evidence):
+    if compatible_negation(claim, evidence):
+        return Verdict(
+            claim, "supported", round(score, 3), evidence,
+            "The negated claim is compatible with the evidence's unused-item rule.",
+        )
+    if negation_present(claim) != negation_present(evidence) and not compatible_negation(claim, evidence):
         return Verdict(
             claim, "contradicted", round(score, 3), evidence,
             "The claim and evidence differ in negation.",
         )
-    if polarity_mismatch(claim, evidence):
+    if polarity_mismatch(claim, evidence) and not compatible_negation(claim, evidence):
         return Verdict(
             claim, "contradicted", round(score, 3), evidence,
             "The claim and evidence use opposing policy terms.",
